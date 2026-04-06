@@ -3,50 +3,47 @@ pragma solidity ^0.8.19;
 
 import "@openzeppelin/contracts/utils/Pausable.sol";
 
-contract LendingPool is Pausable {
-    uint256 public simulatedPrice = 1000;
-    uint256 public totalValueLocked;
-    address public responder;
+interface IOracle {
+    function getLatestPrice() external view returns (uint256);
+}
 
-    constructor() payable {
-        // Initialize TVL if contract deployed with ETH
+contract LendingPool is Pausable {
+    IOracle public oracle;
+    address public responder;
+    uint256 public totalValueLocked;
+    mapping(address => uint256) public collateral;
+
+    constructor(address _oracle) payable {
+        oracle = IOracle(_oracle);
         totalValueLocked = msg.value;
     }
 
     modifier onlyResponder() {
-        require(msg.sender == responder, "Not responder");
+        require(msg.sender == responder, "Not Drosera Responder");
         _;
     }
 
-    // ===== Admin Functions =====
     function setResponder(address _responder) external {
         responder = _responder;
     }
 
-    function manipulateOracle(uint256 newPrice) external {
-        simulatedPrice = newPrice;
-    }
-
-    function emergencyPause() external onlyResponder {
-        _pause();
-    }
-
-    // ===== User Functions =====
-    function deposit() external payable whenNotPaused {
-        require(msg.value > 0, "Cannot deposit 0");
-        totalValueLocked += msg.value;
+    function depositCollateral() external payable whenNotPaused {
+        collateral[msg.sender] += msg.value;
     }
 
     function borrow(uint256 amount) external whenNotPaused {
-        require(simulatedPrice > 5000, "price too low");
-        require(amount <= totalValueLocked, "not enough TVL");
+        uint256 price = oracle.getLatestPrice();
+        // Borrow power = Collateral * Price / 1000
+        uint256 borrowPower = (collateral[msg.sender] * price) / 1000;
+
+        require(borrowPower >= amount, "Inadequate collateral for borrow");
+        require(amount <= totalValueLocked, "Insufficient pool liquidity");
 
         totalValueLocked -= amount;
         payable(msg.sender).transfer(amount);
     }
 
-    // ===== Receive ETH =====
-    receive() external payable {
-        totalValueLocked += msg.value;
+    function emergencyPause() external onlyResponder {
+        _pause();
     }
 }
